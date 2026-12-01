@@ -27,8 +27,8 @@ class Order:
         if arrival_time is None:
             arrival_time = time.time()
         self.arrival_time = arrival_time
-        self.start_time = None     # باریستا در اسپرینت ۲ پر می‌کند
-        self.finish_time = None    # باریستا در اسپرینت ۲ پر می‌کند
+        self.start_time = None
+        self.finish_time = None
 
     def add_item(self, menu_item, quantity=1):
         # O(1)
@@ -50,8 +50,7 @@ class Order:
             total += order_item.quantity
         return total
 
-    def prep_time(self):
-        # مدت آماده‌سازی؛ اگر هنوز تمام نشده None است
+    def order_time(self):
         if self.start_time is None or self.finish_time is None:
             return None
         return self.finish_time - self.start_time

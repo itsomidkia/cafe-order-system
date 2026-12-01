@@ -1,0 +1,5 @@
+Project: Café Ordering System with a Preparation Queue
+
+A café receives orders, places them in a preparation queue, and the barista prepares them in order. The menu is stored in an array with manual add/remove operations. Orders are managed by a custom queue class, and each order contains multiple items. A priority queue handles urgent orders (e.g., fast takeaway). A stack stores the most recently canceled orders so they can be restored. The end-of-day report includes the best-selling item (counted using an array), total revenue, and average preparation time, along with a complexity analysis of each part.
+
+Bonus section: Simulate busy hours with a variable arrival rate and plot the queue length using matplotlib.

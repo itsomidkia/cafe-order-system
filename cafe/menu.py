@@ -1,7 +1,7 @@
 
 
 class MenuItem:
-    def __init__(self, item_id, name, price):
+    def __init__(self, item_id, name, price, time=0):
         if name == "":
             raise ValueError("name can not be empty")
         if price < 0:
@@ -9,9 +9,13 @@ class MenuItem:
         self.item_id = item_id
         self.name = name
         self.price = price
+        self.time = time        #in minutes
 
     def __repr__(self):
         return f"{self.item_id}. {self.name} - {self.price}"
+
+    def __str__(self):
+        return f"#{self.item_id}  {self.name:<12} ${self.price:.2f}"
 
 
 class Menu:
@@ -41,11 +45,11 @@ class Menu:
             raise IndexError("index out of range")
         return self.items[index]
 
-    def add_item(self, name, price):
+    def add_item(self, name, price, time=0):
         # افزودن به انتها: O(1) سرشکن، در بدترین حالت O(n) چون آرایه پر است
         if self.is_full():
             self.grow()
-        new_item = MenuItem(self.next_id, name, price)
+        new_item = MenuItem(self.next_id, name, price, time)
         self.next_id += 1
         self.items[self.count] = new_item
         self.count += 1
@@ -84,8 +88,9 @@ class Menu:
         return removed
 
     def show(self):
+        print("Menu:")
         if self.count == 0:
-            print("Menu is empty")
+            print("  (empty)")
             return
         for item in self:
-            print(item)
+            print("  " + str(item))
