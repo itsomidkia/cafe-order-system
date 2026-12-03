@@ -1,3 +1,4 @@
+import os
 
 from cafe import (
     CancelStack,
@@ -5,7 +6,10 @@ from cafe import (
     Order,
     PreparationQueue,
     build_daily_report,
+    format_clock,
+    plot_queue_length,
     print_daily_report,
+    simulate_busy_hours,
 )
 
 
@@ -43,6 +47,13 @@ def build_menu():
 MAX_INVALID_ATTEMPTS = 3   # consecutive wrong inputs before we stop asking
 FINISH_WORDS = ("", "0", "d", "done", "f", "finish", "q")   # all end the item list
 EXIT_WORDS = ("0", "q", "quit", "exit")
+
+SIMULATION_CHART_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "docs",
+    "queue_simulation.png",
+)
+SIMULATION_EXISTING_ORDERS = 3
 
 
 def parse_int(raw):
@@ -212,6 +223,74 @@ def daily_report(menu, queue):
     print_daily_report(report)
 
 
+def run_busy_hours_simulation(menu):
+    if len(menu) == 0:
+        print("The menu is empty. Add a menu item first.")
+        return
+
+    try:
+        result = simulate_busy_hours(
+            menu,
+            initial_order_count=SIMULATION_EXISTING_ORDERS,
+        )
+    except ValueError as error:
+        print(f"Could not run the simulation: {error}.")
+        return
+
+    max_arrivals = max(result.hourly_arrivals.values(), default=0)
+    busiest_hour = None
+    if max_arrivals:
+        busiest_hour = max(
+            result.hourly_arrivals,
+            key=result.hourly_arrivals.get,
+        )
+
+    print()
+    print("CAFE BUSY-HOURS SIMULATION")
+    print()
+    print(f"  Simulated day: {result.open_hour:02d}:00 - "
+          f"{result.close_hour:02d}:00")
+    print(f"  Existing orders: {len(result.initial_orders)}")
+    print(f"  New arrivals: {result.total_arrivals}")
+    print(f"  Total orders: {result.total_orders}")
+    print(f"  Completed: {result.total_completed}")
+    print(f"  Still waiting: {result.remaining_pending}")
+    print("  In preparation: "
+          f"{1 if result.queue.current is not None else 0}")
+    print(f"  Peak queue length: {result.peak_queue_length} orders")
+    if busiest_hour is not None:
+        print(f"  Busiest arrival hour: {busiest_hour:02d}:00 "
+              f"({max_arrivals} orders)")
+
+    print()
+    print("  Peak busy windows:")
+    if result.peak_periods:
+        for period in result.peak_periods:
+            start = format_clock(period.start_seconds, result.open_hour)
+            end = format_clock(period.end_seconds, result.open_hour)
+            peak = format_clock(period.peak_time_seconds, result.open_hour)
+            print(f"    - {start}-{end}: peak at {peak}, "
+                  f"{period.peak_queue_length} orders")
+    else:
+        print("    No busy peak was recorded.")
+
+    print()
+    print("  Hourly arrivals:")
+    for hour in sorted(result.hourly_arrivals):
+        count = result.hourly_arrivals[hour]
+        marker = " (busiest)" if count == max_arrivals and count > 0 else ""
+        print(f"    {hour:02d}:00  {count} orders{marker}")
+
+    try:
+        path = plot_queue_length(result, output_path=SIMULATION_CHART_PATH)
+    except (RuntimeError, ValueError) as error:
+        print(error)
+        return
+
+    print()
+    print(f"  Chart saved to: {path}")
+
+
 def add_menu_item(menu):
     name = input("Item name: ").strip()
     if not name:
@@ -268,6 +347,7 @@ def main():
         print("  [8] Daily report")
         print("  [9] Add menu item")
         print("  [10] Remove menu item")
+        print("  [11] Simulate busy hours")
         print("  [0] Exit")
         choice = input("Choose an option: ").strip()
         print()
@@ -292,6 +372,8 @@ def main():
             add_menu_item(menu)
         elif choice == "10":
             remove_menu_item(menu)
+        elif choice == "11":
+            run_busy_hours_simulation(menu)
         elif choice.lower() in EXIT_WORDS:
             break
         else:
