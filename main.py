@@ -237,15 +237,6 @@ def run_busy_hours_simulation(menu):
         print(f"Could not run the simulation: {error}.")
         return
 
-    width = 64
-    inner_width = width - 4
-
-    def border():
-        return "+" + "-" * (width - 2) + "+"
-
-    def row(text=""):
-        return "| " + f"{text:<{inner_width}}" + " |"
-
     max_arrivals = max(result.hourly_arrivals.values(), default=0)
     busiest_hour = None
     if max_arrivals:
@@ -255,56 +246,40 @@ def run_busy_hours_simulation(menu):
         )
 
     print()
-    print(border())
-    print(row("CAFE BUSY-HOURS SIMULATION".center(inner_width)))
-    print(border())
-    stats = [
-        ("Simulated day", f"{result.open_hour:02d}:00 - "
-                          f"{result.close_hour:02d}:00"),
-        ("Existing orders", str(len(result.initial_orders))),
-        ("New arrivals", str(result.total_arrivals)),
-        ("Total orders", str(result.total_orders)),
-        ("Completed", str(result.total_completed)),
-        ("Still waiting", str(result.remaining_pending)),
-        ("In preparation", "1" if result.queue.current is not None else "0"),
-        ("Peak queue length", f"{result.peak_queue_length} orders"),
-    ]
+    print("CAFE BUSY-HOURS SIMULATION")
+    print()
+    print(f"  Simulated day: {result.open_hour:02d}:00 - "
+          f"{result.close_hour:02d}:00")
+    print(f"  Existing orders: {len(result.initial_orders)}")
+    print(f"  New arrivals: {result.total_arrivals}")
+    print(f"  Total orders: {result.total_orders}")
+    print(f"  Completed: {result.total_completed}")
+    print(f"  Still waiting: {result.remaining_pending}")
+    print("  In preparation: "
+          f"{1 if result.queue.current is not None else 0}")
+    print(f"  Peak queue length: {result.peak_queue_length} orders")
     if busiest_hour is not None:
-        stats.append(
-            ("Busiest arrival hour",
-             f"{busiest_hour:02d}:00 ({max_arrivals} orders)")
-        )
-    for label, value in stats:
-        print(row(f"{label:<22}{value}"))
-    print(border())
+        print(f"  Busiest arrival hour: {busiest_hour:02d}:00 "
+              f"({max_arrivals} orders)")
 
     print()
-    print("  PEAK BUSY WINDOWS")
+    print("  Peak busy windows:")
     if result.peak_periods:
-        print(f"  {'Window':<20}{'Peak at':<12}{'Max queue':>10}")
-        print("  " + "-" * (width - 4))
         for period in result.peak_periods:
             start = format_clock(period.start_seconds, result.open_hour)
             end = format_clock(period.end_seconds, result.open_hour)
             peak = format_clock(period.peak_time_seconds, result.open_hour)
-            window = f"{start}-{end}"
-            print(f"  {window:<20}{peak:<12}"
-                  f"{period.peak_queue_length:>10}")
+            print(f"    - {start}-{end}: peak at {peak}, "
+                  f"{period.peak_queue_length} orders")
     else:
-        print("  No busy peak was recorded.")
+        print("    No busy peak was recorded.")
 
     print()
-    print("  HOURLY ARRIVALS")
-    print(f"  {'Hour':<9}{'Orders':>6}   Load")
-    print("  " + "-" * (width - 4))
+    print("  Hourly arrivals:")
     for hour in sorted(result.hourly_arrivals):
         count = result.hourly_arrivals[hour]
-        bar_length = 0
-        if max_arrivals:
-            bar_length = round(count / max_arrivals * 28)
-        marker = " *" if count == max_arrivals and count > 0 else ""
-        print(f"  {hour:02d}:00    {count:>4}{marker:<3}"
-              f" {'#' * bar_length}")
+        marker = " (busiest)" if count == max_arrivals and count > 0 else ""
+        print(f"    {hour:02d}:00  {count} orders{marker}")
 
     try:
         path = plot_queue_length(result, output_path=SIMULATION_CHART_PATH)
@@ -314,7 +289,6 @@ def run_busy_hours_simulation(menu):
 
     print()
     print(f"  Chart saved to: {path}")
-    print(border())
 
 
 def add_menu_item(menu):

@@ -291,8 +291,8 @@ class MainIntegrationTests(unittest.TestCase):
         self.assertIn("New arrivals", text)
         self.assertIn("Total orders", text)
         self.assertIn("Peak queue length", text)
-        self.assertIn("PEAK BUSY WINDOWS", text)
-        self.assertIn("HOURLY ARRIVALS", text)
+        self.assertIn("Peak busy windows:", text)
+        self.assertIn("Hourly arrivals:", text)
         self.assertIn("Chart saved to", text)
         plot.assert_called_once()
 
