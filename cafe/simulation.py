@@ -47,7 +47,7 @@ DEFAULT_URGENT_PROBABILITY = 0.2
 DEFAULT_SAMPLE_SECONDS = 60
 DEFAULT_SEED = 4
 PEAK_RATIO = 0.7
-PEAK_MERGE_GAP_SECONDS = 300
+PEAK_MERGE_GAP_SECONDS = 900
 MIN_PREP_SECONDS = 60.0
 EPSILON = 1e-9
 
@@ -84,6 +84,7 @@ class SimulationResult:
     samples: list[QueueSample]
     queue: PreparationQueue
     hourly_arrivals: dict[int, int]
+    initial_orders: list[Order]
     total_arrivals: int
     total_completed: int
     peak_queue_length: int
@@ -91,6 +92,10 @@ class SimulationResult:
     open_hour: int
     close_hour: int
     sample_seconds: int
+
+    @property
+    def total_orders(self):
+        return len(self.initial_orders) + self.total_arrivals
 
     @property
     def remaining_pending(self):
@@ -227,12 +232,16 @@ def simulate_busy_hours(menu, *, open_hour=DEFAULT_OPEN_HOUR,
                         close_hour=DEFAULT_CLOSE_HOUR, arrival_rates=None,
                         seed=DEFAULT_SEED, sample_seconds=DEFAULT_SAMPLE_SECONDS,
                         urgent_probability=DEFAULT_URGENT_PROBABILITY,
-                        prep_seconds=None, queue=None):
+                        initial_order_count=0, prep_seconds=None, queue=None):
     """Simulate one cafe day and return the sampled queue lengths.
 
     ``arrival_rates`` maps an hour (for example ``12``) to the number of orders
     that arrive during that hour. Missing hours have no arrivals. The default
     table is :data:`DEFAULT_ARRIVAL_RATES`.
+
+    ``initial_order_count`` places that many orders in the queue at opening
+    time, before any hourly arrivals. This makes the starting queue visible and
+    simulates orders that were already waiting when the day began.
 
     A single barista serves one order at a time. ``prep_seconds`` may be a
     function that receives an order and returns its preparation time; by default
@@ -253,14 +262,33 @@ def simulate_busy_hours(menu, *, open_hour=DEFAULT_OPEN_HOUR,
         raise ValueError("sample_seconds must be positive")
     if not 0.0 <= urgent_probability <= 1.0:
         raise ValueError("urgent_probability must be between 0 and 1")
+    if (isinstance(initial_order_count, bool)
+            or not isinstance(initial_order_count, int)
+            or initial_order_count < 0):
+        raise ValueError("initial_order_count must be a non-negative integer")
 
     rates = DEFAULT_ARRIVAL_RATES if arrival_rates is None else arrival_rates
     rng = random.Random(seed)
+
+    # Orders that were already waiting when the cafe opened. They are created
+    # before the hourly arrivals so their order numbers are lower.
+    initial_orders = [
+        _make_order(
+            menu,
+            is_urgent=rng.random() < urgent_probability,
+            arrival_time=0.0,
+            rng=rng,
+        )
+        for _ in range(initial_order_count)
+    ]
+
     arrivals, hourly_arrivals = _build_arrivals(
         menu, open_hour, close_hour, rates, urgent_probability, rng
     )
 
     queue = PreparationQueue() if queue is None else queue
+    for order in initial_orders:
+        queue.add(order)
     prep_function = default_prep_seconds if prep_seconds is None else prep_seconds
 
     def preparation_time(order):
@@ -352,6 +380,7 @@ def simulate_busy_hours(menu, *, open_hour=DEFAULT_OPEN_HOUR,
         samples=samples,
         queue=queue,
         hourly_arrivals=hourly_arrivals,
+        initial_orders=initial_orders,
         total_arrivals=len(arrivals),
         total_completed=completed,
         peak_queue_length=peak_length,
@@ -391,21 +420,23 @@ def plot_queue_length(result, output_path=None, show=False):
     waiting = [sample.waiting for sample in result.samples]
     urgent_waiting = [sample.urgent_waiting for sample in result.samples]
 
-    figure, axes = plt.subplots(figsize=(12, 6))
+    figure, axes = plt.subplots(figsize=(12, 6.5))
+    figure.patch.set_facecolor("#f7f9fc")
+    axes.set_facecolor("#ffffff")
     axes.step(
         elapsed_hours,
         waiting,
         where="post",
-        color="#1f77b4",
-        linewidth=2,
+        color="#2563eb",
+        linewidth=2.2,
         label="All waiting orders",
     )
     axes.step(
         elapsed_hours,
         urgent_waiting,
         where="post",
-        color="#ff7f0e",
-        linewidth=1.5,
+        color="#f59e0b",
+        linewidth=1.7,
         linestyle="--",
         label="Urgent waiting orders",
     )
@@ -413,9 +444,18 @@ def plot_queue_length(result, output_path=None, show=False):
         elapsed_hours,
         waiting,
         step="post",
-        color="#1f77b4",
+        color="#2563eb",
         alpha=0.12,
     )
+    if result.peak_queue_length:
+        axes.axhline(
+            result.peak_queue_length,
+            color="#dc2626",
+            linewidth=1.2,
+            linestyle=":",
+            alpha=0.55,
+            label="Peak queue length",
+        )
 
     for index, period in enumerate(result.peak_periods):
         start_hour = max(0.0, period.start_seconds / 3600)
@@ -428,19 +468,25 @@ def plot_queue_length(result, output_path=None, show=False):
         axes.axvspan(
             start_hour,
             end_hour,
-            color="#d62728",
-            alpha=0.12,
+            color="#dc2626",
+            alpha=0.10,
             label="Peak busy window" if index == 0 else None,
         )
         axes.annotate(
             f"Peak {format_clock(period.peak_time_seconds, result.open_hour)}\n"
             f"{period.peak_queue_length} orders",
             xy=(period.peak_time_seconds / 3600, period.peak_queue_length),
-            xytext=(8, 18),
+            xytext=(10, 20),
             textcoords="offset points",
             fontsize=9,
-            color="#b22222",
-            arrowprops={"arrowstyle": "->", "color": "#b22222", "lw": 1},
+            color="#991b1b",
+            bbox={
+                "boxstyle": "round,pad=0.3",
+                "facecolor": "#fff5f5",
+                "edgecolor": "#dc2626",
+                "alpha": 0.95,
+            },
+            arrowprops={"arrowstyle": "->", "color": "#dc2626", "lw": 1.1},
         )
 
     total_hours = int(round(result.total_seconds / 3600))
@@ -454,13 +500,35 @@ def plot_queue_length(result, output_path=None, show=False):
          for position in tick_positions]
     )
 
-    axes.set_xlabel("Simulated clock time")
-    axes.set_ylabel("Queue length (waiting orders)")
-    axes.set_title("Cafe queue length during simulated busy hours")
+    title = "Cafe queue length during simulated busy hours"
+    if result.initial_orders:
+        title += f"\n{len(result.initial_orders)} order(s) already waiting at opening"
+    axes.set_title(
+        title,
+        fontsize=14,
+        fontweight="bold",
+        color="#1e293b",
+        pad=14,
+    )
+    axes.set_xlabel("Simulated clock time", color="#334155")
+    axes.set_ylabel("Queue length (waiting orders)", color="#334155")
     axes.set_xlim(0, result.total_seconds / 3600)
     axes.set_ylim(bottom=0)
     axes.yaxis.set_major_locator(MaxNLocator(integer=True))
-    axes.grid(True, axis="y", alpha=0.3)
+    axes.grid(
+        True,
+        axis="y",
+        color="#cbd5e1",
+        linewidth=0.8,
+        linestyle="--",
+        alpha=0.7,
+    )
+    axes.set_axisbelow(True)
+    axes.tick_params(colors="#334155")
+    for side in ("top", "right"):
+        axes.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        axes.spines[side].set_color("#94a3b8")
 
     handles, labels = axes.get_legend_handles_labels()
     unique_handles = {}
@@ -468,12 +536,16 @@ def plot_queue_length(result, output_path=None, show=False):
         unique_handles.setdefault(label, handle)
     if "Peak busy window" in unique_handles:
         unique_handles["Peak busy window"] = Patch(
-            color="#d62728", alpha=0.2, label="Peak busy window"
+            color="#dc2626", alpha=0.2, label="Peak busy window"
         )
     axes.legend(
         unique_handles.values(),
         unique_handles.keys(),
         loc="upper left",
+        frameon=True,
+        facecolor="white",
+        framealpha=0.95,
+        edgecolor="#cbd5e1",
     )
 
     figure.tight_layout()

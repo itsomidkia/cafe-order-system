@@ -65,10 +65,11 @@ completing it records `finish_time`, so the report uses real durations.
 ## Busy-hours simulation (Sprint 4)
 
 Option `[11]` simulates a full cafe day with a virtual clock, so no real waiting
-is involved. Each hour has its own arrival count; lunch and the evening coffee
-break are busier than the rest of the day. Every simulated order is inserted
-into the normal `PreparationQueue`, which means urgent orders still go ahead of
-normal orders.
+is involved. The demo starts with three existing orders already waiting at
+opening time, then adds new orders using a separate arrival count for each hour;
+lunch and the evening coffee break are busier than the rest of the day. Every
+simulated order is inserted into the normal `PreparationQueue`, which means
+urgent orders still go ahead of normal orders.
 
 The queue length is sampled once per simulated minute. The resulting chart is
 saved to `docs/queue_simulation.png`; the busiest windows are shaded in red and
@@ -82,8 +83,12 @@ orders, cancellation stack, or menu. The default rates are defined in
 from cafe import simulate_busy_hours
 from main import build_menu
 
-result = simulate_busy_hours(build_menu(), seed=4)
-print(result.peak_queue_length)
+result = simulate_busy_hours(
+    build_menu(),
+    initial_order_count=3,
+    seed=4,
+)
+print(result.total_orders, result.peak_queue_length)
 ```
 
 See `docs/sprint4.md` for the full Sprint 4 explanation.

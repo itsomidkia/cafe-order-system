@@ -35,7 +35,23 @@ and jumps directly from one event to the next:
 A full 14-hour cafe day therefore runs in a fraction of a second and is fully
 repeatable when the same random seed is used.
 
-### 3.2 Variable arrival rate
+### 3.2 Orders already waiting at opening
+
+The menu command starts the simulation with three existing orders in the queue.
+They are created with `initial_order_count=3` and arrival time `0`, before any
+hourly arrivals. This shows a realistic starting load and demonstrates that the
+simulation can continue from an existing queue state.
+
+The summary separates them from new traffic:
+
+- **Existing orders**: orders waiting when the day begins;
+- **New arrivals**: orders generated from the hourly rate table;
+- **Total orders**: existing orders plus new arrivals.
+
+`initial_order_count` may be changed or set to `0` when calling
+`simulate_busy_hours` directly.
+
+### 3.3 Variable arrival rate
 
 `DEFAULT_ARRIVAL_RATES` maps each hour of the day to the number of orders that
 arrive in that hour:
@@ -54,7 +70,7 @@ Arrival times inside each hour are spread randomly. This makes lunch
 (12:00-14:00) and the evening coffee break (17:00-20:00) busier than the rest
 of the day, producing visible peaks in the queue chart.
 
-### 3.3 Real queue and priority rules
+### 3.4 Real queue and priority rules
 
 Every simulated order is an `Order` and is inserted with
 `PreparationQueue.add`. The existing queue behavior is therefore preserved:
@@ -68,7 +84,7 @@ Every simulated order is an `Order` and is inserted with
 Preparation time uses the order size:
 `60 seconds + 30 seconds per ordered unit`, so larger orders take longer.
 
-### 3.4 Queue-length sampling
+### 3.5 Queue-length sampling
 
 The queue length is sampled once per simulated minute (configurable with
 `sample_seconds`). Each sample records:
@@ -81,15 +97,15 @@ The queue length is sampled once per simulated minute (configurable with
 Only waiting orders count as queue length; the order being prepared is the
 current order, not part of the waiting queue.
 
-### 3.5 Peak detection
+### 3.6 Peak detection
 
 The highest queue length in the run is the peak. Any sample with at least 70% of
-that peak is part of a busy window. Windows separated by a short dip (five
+that peak is part of a busy window. Windows separated by a short dip (fifteen
 minutes or less) are merged so the chart shows one readable peak rather than
 many small fragments. Each peak window stores its start, end, highest point and
 maximum queue length.
 
-### 3.6 Chart
+### 3.7 Chart
 
 `plot_queue_length` draws:
 
@@ -147,9 +163,11 @@ from cafe import plot_queue_length, simulate_busy_hours
 from main import build_menu
 
 menu = build_menu()
-result = simulate_busy_hours(menu, seed=4)
+result = simulate_busy_hours(menu, initial_order_count=3, seed=4)
 
-print("arrivals:", result.total_arrivals)
+print("existing orders:", len(result.initial_orders))
+print("new arrivals:", result.total_arrivals)
+print("total orders:", result.total_orders)
 print("completed:", result.total_completed)
 print("peak queue:", result.peak_queue_length)
 print("peak times:", result.peak_times_seconds)
@@ -174,6 +192,7 @@ result = simulate_busy_hours(
 `tests/test_sprint4.py` checks:
 
 - hourly arrival counts follow the supplied variable rates;
+- existing orders are already waiting at opening;
 - simulated orders go through the real `PreparationQueue`;
 - urgent orders stay ahead of normal orders;
 - queue lengths are sampled on a regular clock;
@@ -183,7 +202,7 @@ result = simulate_busy_hours(
 - invalid parameters raise clear errors;
 - the live queue and menu are not modified by the simulation;
 - the chart file is created and is not empty;
-- the new menu command prints a summary and calls the plotting function.
+- the new menu command prints the formatted summary and calls the plotting function.
 
 The full suite also reruns every Sprint 1-3 test, so earlier behavior is
 protected against regressions.
@@ -193,14 +212,15 @@ protected against regressions.
 The detailed table is in `docs/complexity.md`. The important results are:
 
 - generating arrivals: `O(H + A log A + A * (m + k))`;
-- simulation event loop: `O(A * n + S * n)` worst case;
+- simulation event loop: `O((A + I) * n + S * n)` worst case;
 - peak detection: `O(S)`;
 - plotting: `O(S + P)`;
-- space: `O(A + S + n)` for the simulation, plus the Matplotlib figure.
+- space: `O(A + I + S + n)` for the simulation, plus the Matplotlib figure.
 
-Here `H` is simulated hours, `A` arrivals, `S` samples, `n` pending orders,
-`m` menu items, `k` order lines and `P` peak windows. The simulation is
-event-driven, so it processes only arrivals, completions and sample points
+Here `H` is simulated hours, `A` new arrivals, `I` orders already waiting at
+opening, `S` samples, `n` pending orders, `m` menu items, `k` order lines and
+`P` peak windows. The simulation is event-driven, so it processes only arrivals,
+completions and sample points
 instead of iterating over every second of the day.
 
 ## 7. Presentation notes

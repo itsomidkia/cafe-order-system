@@ -130,6 +130,29 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(result.peak_periods, [])
         self.assertTrue(all(sample.waiting == 0 for sample in result.samples))
 
+    def test_existing_orders_are_waiting_at_opening(self):
+        menu, _, _, _ = sample_menu()
+        result = simulate_busy_hours(
+            menu,
+            open_hour=8,
+            close_hour=9,
+            arrival_rates={8: 0},
+            seed=1,
+            initial_order_count=3,
+            prep_seconds=lambda order: 3600,
+        )
+
+        self.assertEqual(len(result.initial_orders), 3)
+        self.assertEqual(result.total_orders, 3)
+        self.assertEqual(result.total_arrivals, 0)
+        self.assertGreater(result.samples[0].waiting, 0)
+        self.assertEqual(result.samples[0].total_in_system, 3)
+        self.assertEqual(
+            result.samples[0].waiting,
+            result.samples[0].urgent_waiting
+            + result.samples[0].normal_waiting,
+        )
+
     def test_simulation_does_not_modify_live_queue_or_menu(self):
         menu, tea, _, _ = sample_menu()
         live_queue = PreparationQueue()
@@ -170,6 +193,12 @@ class SimulationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             simulate_busy_hours(menu, open_hour=8, close_hour=9,
                                 arrival_rates={8: -1})
+        with self.assertRaises(ValueError):
+            simulate_busy_hours(menu, open_hour=8, close_hour=9,
+                                initial_order_count=-1)
+        with self.assertRaises(ValueError):
+            simulate_busy_hours(menu, open_hour=8, close_hour=9,
+                                initial_order_count=True)
 
 
 class PeakPeriodTests(unittest.TestCase):
@@ -257,10 +286,13 @@ class MainIntegrationTests(unittest.TestCase):
             main.run_busy_hours_simulation(menu)
 
         text = output.getvalue()
-        self.assertIn("BUSY-HOURS SIMULATION", text)
-        self.assertIn("Total arrivals", text)
+        self.assertIn("CAFE BUSY-HOURS SIMULATION", text)
+        self.assertIn("Existing orders", text)
+        self.assertIn("New arrivals", text)
+        self.assertIn("Total orders", text)
         self.assertIn("Peak queue length", text)
-        self.assertIn("Hourly arrivals", text)
+        self.assertIn("PEAK BUSY WINDOWS", text)
+        self.assertIn("HOURLY ARRIVALS", text)
         self.assertIn("Chart saved to", text)
         plot.assert_called_once()
 
