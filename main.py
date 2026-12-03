@@ -1,3 +1,4 @@
+import os
 
 from cafe import (
     CancelStack,
@@ -5,7 +6,10 @@ from cafe import (
     Order,
     PreparationQueue,
     build_daily_report,
+    format_clock,
+    plot_queue_length,
     print_daily_report,
+    simulate_busy_hours,
 )
 
 
@@ -43,6 +47,12 @@ def build_menu():
 MAX_INVALID_ATTEMPTS = 3   # consecutive wrong inputs before we stop asking
 FINISH_WORDS = ("", "0", "d", "done", "f", "finish", "q")   # all end the item list
 EXIT_WORDS = ("0", "q", "quit", "exit")
+
+SIMULATION_CHART_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "docs",
+    "queue_simulation.png",
+)
 
 
 def parse_int(raw):
@@ -212,6 +222,48 @@ def daily_report(menu, queue):
     print_daily_report(report)
 
 
+def run_busy_hours_simulation(menu):
+    if len(menu) == 0:
+        print("The menu is empty. Add a menu item first.")
+        return
+
+    try:
+        result = simulate_busy_hours(menu)
+    except ValueError as error:
+        print(f"Could not run the simulation: {error}.")
+        return
+
+    print("========== BUSY-HOURS SIMULATION ==========")
+    print(f"Simulated day:      {result.open_hour:02d}:00 - "
+          f"{result.close_hour:02d}:00")
+    print(f"Total arrivals:     {result.total_arrivals}")
+    print(f"Orders completed:   {result.total_completed}")
+    print(f"Still waiting:      {result.remaining_pending}")
+    print(f"Peak queue length:  {result.peak_queue_length}")
+
+    if result.peak_periods:
+        for period in result.peak_periods:
+            start = format_clock(period.start_seconds, result.open_hour)
+            end = format_clock(period.end_seconds, result.open_hour)
+            print(f"  Peak window: {start}-{end} "
+                  f"(max {period.peak_queue_length} orders)")
+    else:
+        print("  No busy peak was recorded.")
+
+    print("Hourly arrivals:")
+    for hour in sorted(result.hourly_arrivals):
+        print(f"  {hour:02d}:00  {result.hourly_arrivals[hour]:2d}")
+
+    try:
+        path = plot_queue_length(result, output_path=SIMULATION_CHART_PATH)
+    except (RuntimeError, ValueError) as error:
+        print(error)
+        return
+
+    print(f"Chart saved to:     {path}")
+    print("===========================================")
+
+
 def add_menu_item(menu):
     name = input("Item name: ").strip()
     if not name:
@@ -268,6 +320,7 @@ def main():
         print("  [8] Daily report")
         print("  [9] Add menu item")
         print("  [10] Remove menu item")
+        print("  [11] Simulate busy hours")
         print("  [0] Exit")
         choice = input("Choose an option: ").strip()
         print()
@@ -292,6 +345,8 @@ def main():
             add_menu_item(menu)
         elif choice == "10":
             remove_menu_item(menu)
+        elif choice == "11":
+            run_busy_hours_simulation(menu)
         elif choice.lower() in EXIT_WORDS:
             break
         else:
