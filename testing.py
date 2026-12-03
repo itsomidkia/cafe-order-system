@@ -1,5 +1,5 @@
 import time
 
-now = time.time()
-
-print(now)
+if __name__ == "__main__":
+    now = time.time()
+    print(now)

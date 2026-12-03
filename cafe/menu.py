@@ -1,13 +1,18 @@
+import math
 
 
 class MenuItem:
     def __init__(self, item_id, name, price, time=0):
-        if name == "":
+        if not isinstance(name, str) or name.strip() == "":
             raise ValueError("name can not be empty")
+        if isinstance(price, bool) or not isinstance(price, (int, float)):
+            raise ValueError("price must be a number")
+        if not math.isfinite(price):
+            raise ValueError("price must be a finite number")
         if price < 0:
             raise ValueError("price can not be negative")
         self.item_id = item_id
-        self.name = name
+        self.name = name.strip()
         self.price = price
         self.time = time        #in minutes
 

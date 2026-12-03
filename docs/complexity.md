@@ -30,8 +30,78 @@ n = number of pending orders, m = number of completed orders used for the averag
 | `PreparationQueue.complete_next` | O(n) | O(1) | `pop(0)` shifts the remaining orders left |
 | `PreparationQueue.average_prep_time` | O(m), O(1) before `MIN_COMPLETED` | O(1) | sum of collected prep times; default 5 until 3 are recorded |
 | `main.show_queue` | O(n) | O(n) | iterates the copy returned by `pending` |
-| `main.place_order` | O(n) | O(1) | queue position lookup dominates |
+| `main.place_order` | O(n + t*(m + 1)) | O(t) | queue position lookup is O(n); each of t typed lines costs one menu search O(m) |
 
 Urgent orders are stored before normal orders in one list, so `position` naturally counts
 the urgent orders ahead of a normal order. Keeping the display order in the list means
 showing the queue never has to remove or reorder anything.
+
+# Complexity Analysis - Sprint 3
+
+n = number of pending orders, c = number of completed orders, k = number of lines in
+one order, m = number of reportable menu/historical items, N = CancelStack capacity.
+
+## Cancellation stack
+
+| Operation | Time | Space | Reason |
+|---|---|---|---|
+| `CancelStack.push` | O(1) | O(1) | ring-buffer write at `(top + 1) % N`; when full the oldest slot is overwritten, no shifting |
+| `CancelStack.pop` | O(1) | O(1) | remove from the current top slot |
+| `CancelStack.peek` | O(1) | O(1) | read `items[top]` |
+| `CancelStack.is_empty` | O(1) | O(1) | compare `count` with 0 |
+| `CancelStack.size` | O(1) | O(1) | return `count` |
+| `CancelStack` overall | - | O(N) | fixed array of N slots plus two indexes |
+
+The stack uses the end of the logical sequence as its top. Capacity overflow does not
+shift the array: the write index wraps around and replaces the oldest cancellation.
+
+## Cancellation and restoration
+
+| Operation | Time | Space | Reason |
+|---|---|---|---|
+| `PreparationQueue.cancel` | O(n) | O(1) | linear search plus `list.pop(index)` which shifts at most n-1 orders |
+| `PreparationQueue.restore` | O(n) | O(1) | duplicate check O(n), then `add`: O(1) for normal, O(n) for urgent insertion |
+| `PreparationQueue.start_next` | O(n) | O(1) | `pop(0)` shifts the remaining pending orders |
+| `PreparationQueue.complete_current` | O(1) | O(1) | append to `completed_orders` and `completed_times` |
+| `PreparationQueue.complete_next` | O(n) | O(1) | `start_next` dominates |
+| `Order.start_preparation` / `finish_preparation` | O(1) | O(1) | set one timestamp |
+| `Order.order_time` | O(1) | O(1) | subtract two timestamps |
+| `PreparationQueue.average_prep_time` | O(c) | O(1) | sum the recorded durations; O(1) before `MIN_COMPLETED` |
+
+Cancellation only touches the pending list. An order that has started preparation lives
+in `current`, so it is never found by `cancel`. Removing a pending order preserves the
+relative order of the remaining orders.
+
+## Daily report
+
+| Operation | Time | Space | Reason |
+|---|---|---|---|
+| `best_selling_items` | O(m + c * k) | O(m) | build m counters, then visit each line of each completed order |
+| `total_revenue` | O(c * k) | O(1) | sum `order.total_price()`; each total is O(k) |
+| `average_prep_seconds` | O(c) | O(1) | one `order_time()` call per completed order |
+| `build_daily_report` | O(m + c * k) | O(m) | combines the three calculations |
+| `print_daily_report` | O(b) | O(1) | b = number of best-selling (tied) items |
+
+The sales counter is an array. A dictionary is used only as an item-id-to-array-index
+map, which keeps the counting pass at O(c * k) instead of scanning the item array for
+every order line. Current menu items occupy the first positions; items that were sold
+and later removed get their own appended historical slots, so their quantities are
+never assigned to another current menu item. Revenue uses the snapshotted unit price in
+each `OrderItem`, so historical totals do not depend on the current menu.
+
+The report builds new arrays and only reads application data. It does not remove,
+reorder, reset or modify orders, menu items, timestamps or totals.
+
+## Order entry input (`main.place_order`)
+
+t = number of item lines typed by the user, m = number of menu items.
+
+| Operation | Time | Space | Reason |
+|---|---|---|---|
+| `main.parse_int` | O(1) | O(1) | one `int()` conversion of a short text |
+| `main.ask_urgent` | O(1) | O(1) | at most `MAX_INVALID_ATTEMPTS` (3) prompts |
+| `main.ask_quantity` | O(1) | O(1) | one prompt, one conversion |
+| `main.place_order` input loop | O(t * m) | O(t) | one `Menu.find_item` per typed line; lines are kept in a list until the order is built |
+
+The item loop ends on Enter or `0`, and also after `MAX_INVALID_ATTEMPTS` wrong entries in a
+row, so the program can never ask for items forever.

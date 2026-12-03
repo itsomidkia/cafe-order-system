@@ -1,5 +1,12 @@
 
-from cafe import Menu, Order, PreparationQueue
+from cafe import (
+    CancelStack,
+    Menu,
+    Order,
+    PreparationQueue,
+    build_daily_report,
+    print_daily_report,
+)
 
 
 def read_int(prompt, default=None):
@@ -33,61 +40,221 @@ def build_menu():
     return menu
 
 
+MAX_INVALID_ATTEMPTS = 3   # consecutive wrong inputs before we stop asking
+FINISH_WORDS = ("", "0", "d", "done", "f", "finish", "q")   # all end the item list
+EXIT_WORDS = ("0", "q", "quit", "exit")
+
+
+def parse_int(raw):
+    # Returns an int, or None when the text is not a whole number.
+    try:
+        return int(raw.strip())
+    except ValueError:
+        return None
+
+
+def ask_urgent():
+    # Ask "urgent?" until we get a clear answer. Empty answer means "no".
+    # After MAX_INVALID_ATTEMPTS unclear answers we assume "no" and move on,
+    # so this can never loop forever.
+    for _ in range(MAX_INVALID_ATTEMPTS):
+        answer = input("Urgent order? (y/n, Enter = no): ").strip().lower()
+        if answer in ("y", "yes"):
+            return True
+        if answer in ("", "n", "no"):
+            return False
+        print("Please answer y or n.")
+    print("No clear answer, treating the order as normal.")
+    return False
+
+
+def ask_quantity():
+    # Empty answer means 1. A wrong answer falls back to 1 with a message.
+    raw = input("Quantity (Enter = 1): ").strip()
+    if raw == "":
+        return 1
+    quantity = parse_int(raw)
+    if quantity is None or quantity < 1:
+        print("Invalid quantity, using 1.")
+        return 1
+    return quantity
+
+
 def place_order(menu, queue):
+    if len(menu) == 0:
+        print("The menu is empty. Add a menu item first.")
+        return
     menu.show()
-    urgent = input("Urgent order? (y/n): ").strip().lower() == "y"
-    order = Order(is_urgent=urgent)
+    urgent = ask_urgent()
+
+    # Collect the lines first; the Order (and its number) is created only
+    # when there is at least one item, so cancelled attempts waste no number.
+    lines = []                 # list of (menu_item, quantity)
+    invalid_in_a_row = 0
+    print("Type an item number to add it. Press Enter (or type 0 / done) to finish.")
 
     while True:
-        item_id = read_int("Item # (0 to finish): ")
-        if item_id == 0:
+        raw = input("Item # (Enter = finish): ").strip().lower()
+        item_id = parse_int(raw)
+        if raw in FINISH_WORDS or item_id == 0:   # item_id == 0 covers ۰ and ٠
             break
+
         item = menu.find_item(item_id) if item_id is not None else None
         if item is None:
+            invalid_in_a_row += 1
             print("No menu item with that number.")
+            if invalid_in_a_row >= MAX_INVALID_ATTEMPTS:
+                print("Too many invalid entries, finishing the order.")
+                break
             continue
-        quantity = read_int("Quantity (default 1): ", 1)
-        if quantity is None or quantity < 1:
-            quantity = 1
-        order.add_item(item, quantity)
 
-    if not order.items:
+        invalid_in_a_row = 0
+        quantity = ask_quantity()
+        lines.append((item, quantity))
+        print(f"Added {item.name} x{quantity}.")
+
+    if not lines:
         print("Order cancelled: no items.")
         return
+
+    order = Order(is_urgent=urgent)
+    for item, quantity in lines:
+        order.add_item(item, quantity)
 
     queue.add(order)
     position = queue.position(order.order_id)
     wait = (position - 1) * queue.average_prep_time()
-    print(f"Order #{order.order_id} placed. Position: {position}, "
-          f"estimated wait: {wait:g} min.")
+    print(f"Order #{order.order_id} placed: {order.items} "
+          f"(total ${order.total_price():.2f}).")
+    print(f"Position: {position}, estimated wait: {wait:g} min.")
 
 
 def show_queue(queue):
+    current = queue.current
     orders = queue.pending()   # copy: showing the queue does not change it
-    if not orders:
+    if current is None and not orders:
         print("The queue is empty.")
         return
-    for position, order in enumerate(orders, 1):
+
+    position = 1
+    if current is not None:
+        kind = "urgent" if current.is_urgent else "normal"
+        print(f"{position}. Order #{current.order_id} ({kind}) "
+              f"[preparing]: {current.items}")
+        position += 1
+
+    for order in orders:
         kind = "urgent" if order.is_urgent else "normal"
         print(f"{position}. Order #{order.order_id} ({kind}): {order.items}")
+        position += 1
 
 
 def prepare_next(queue):
-    if not queue.pending():
-        print("No orders to prepare.")
+    order = queue.start_next()
+    if order is None:
+        if queue.current is not None:
+            print(f"Order #{queue.current.order_id} is already being prepared.")
+        else:
+            print("No orders to prepare.")
         return
-    prep_time = read_float(
-        f"Preparation time in minutes (default {queue.DEFAULT_PREP_TIME}): ",
-        queue.DEFAULT_PREP_TIME,
-    )
-    order = queue.complete_next(prep_time)
-    print(f"Prepared Order #{order.order_id}. "
+    kind = "urgent" if order.is_urgent else "normal"
+    print(f"Started preparing Order #{order.order_id} ({kind}).")
+
+
+def complete_current(queue):
+    order = queue.complete_current()
+    if order is None:
+        print("No order is currently being prepared.")
+        return
+    duration = order.order_time()
+    print(f"Prepared Order #{order.order_id} in {duration:.1f} seconds. "
           f"Average prep time is now {queue.average_prep_time():g} min.")
+
+
+def cancel_order(queue, cancel_stack):
+    order_id = read_int("Order # to cancel: ")
+    if order_id is None:
+        print("Invalid order number.")
+        return
+
+    order = queue.cancel(order_id)
+    if order is None:
+        print(f"Order #{order_id} was not found or is no longer cancellable "
+              "(it may be preparing or already completed).")
+        return
+
+    cancel_stack.push(order)
+    print(f"Order #{order_id} cancelled. "
+          f"({cancel_stack.size()} cancelled order(s) can be restored.)")
+
+
+def restore_last_cancelled(queue, cancel_stack):
+    order = cancel_stack.peek()
+    if order is None:
+        print("There are no cancelled orders to restore.")
+        return
+
+    restored = queue.restore(order)
+    if restored is None:
+        print(f"Order #{order.order_id} could not be restored. "
+              "It remains in the cancellation stack.")
+        return
+
+    cancel_stack.pop()
+    kind = "urgent" if restored.is_urgent else "normal"
+    position = queue.position(restored.order_id)
+    print(f"Restored Order #{restored.order_id} ({kind}). "
+          f"Position: {position}.")
+
+
+def daily_report(menu, queue):
+    report = build_daily_report(menu, queue.completed_orders)
+    print_daily_report(report)
+
+
+def add_menu_item(menu):
+    name = input("Item name: ").strip()
+    if not name:
+        print("Item name can not be empty.")
+        return
+
+    raw_price = input("Price: ").strip()
+    try:
+        price = float(raw_price)
+    except ValueError:
+        print("Invalid price.")
+        return
+    if price < 0:
+        print("Price can not be negative.")
+        return
+
+    try:
+        item = menu.add_item(name, price)
+    except ValueError as error:
+        print(f"Could not add the item: {error}.")
+        return
+    print(f"Added menu item #{item.item_id}: {item.name} (${item.price:.2f}).")
+
+
+def remove_menu_item(menu):
+    menu.show()
+    item_id = read_int("Item # to remove: ")
+    if item_id is None:
+        print("Invalid item number.")
+        return
+
+    try:
+        removed = menu.remove_item(item_id)
+    except KeyError:
+        print(f"No menu item with number {item_id}.")
+        return
+    print(f"Removed menu item #{removed.item_id}: {removed.name}.")
 
 
 def main():
     menu = build_menu()
     queue = PreparationQueue()
+    cancel_stack = CancelStack()
 
     while True:
         print("\n--- Cafe ---")
@@ -95,7 +262,13 @@ def main():
         print("  [2] Place order")
         print("  [3] Show queue")
         print("  [4] Prepare next order")
-        print("  [5] Exit")
+        print("  [5] Complete current order")
+        print("  [6] Cancel order")
+        print("  [7] Restore last cancelled order")
+        print("  [8] Daily report")
+        print("  [9] Add menu item")
+        print("  [10] Remove menu item")
+        print("  [0] Exit")
         choice = input("Choose an option: ").strip()
         print()
 
@@ -108,10 +281,25 @@ def main():
         elif choice == "4":
             prepare_next(queue)
         elif choice == "5":
+            complete_current(queue)
+        elif choice == "6":
+            cancel_order(queue, cancel_stack)
+        elif choice == "7":
+            restore_last_cancelled(queue, cancel_stack)
+        elif choice == "8":
+            daily_report(menu, queue)
+        elif choice == "9":
+            add_menu_item(menu)
+        elif choice == "10":
+            remove_menu_item(menu)
+        elif choice.lower() in EXIT_WORDS:
             break
         else:
             print("Invalid option.")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (EOFError, KeyboardInterrupt):
+        print("\nGoodbye.")
